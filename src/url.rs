@@ -14,7 +14,7 @@ pub struct QueryParam {
 pub struct Url {
     /// Is url uses https
     pub is_https: bool,
-    /// Host name
+    /// Host name or IPv6 address without brackets or userinfo
     pub host: String,
     /// Query parameters ([`QueryParam`]) in [`Vec`]
     pub query_params: Vec<QueryParam>,
@@ -58,53 +58,45 @@ impl Url {
             None => (url.clone(), None),
         };
 
-        let protocol = authority_and_path
-            .split("://")
-            .collect::<Vec<&str>>()
-            .first()
-            .ok_or(RequestError::MalformedUrl)?
-            .to_string();
-
-        let mut new_url =
-            authority_and_path.replace(&format!("{}://", protocol.as_str()), "");
-
-        let (host, port) = {
-            let _host = if new_url.contains("/") {
-                new_url.split("/").collect::<Vec<&str>>()[0].to_string()
-            } else {
-                new_url.clone()
-            };
-            let host = if _host.contains(":") {
-                _host.split(":").collect::<Vec<&str>>()[0].to_string()
-            } else {
-                _host.clone()
-            };
-
-            let _port = if _host.contains(":") {
-                _host.split(":").collect::<Vec<&str>>()[1].to_string()
-            } else if protocol == "https" {
-                "443".to_string()
-            } else {
-                "80".to_string()
-            };
-            let port = _port
-                .parse::<u16>()
+        let (protocol, rest) = authority_and_path
+            .split_once("://")
+            .unwrap_or(("http", &authority_and_path));
+        let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+        // Userinfo is not part of the host and does not imply authentication.
+        let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+        let (host, port) = if let Some(literal) = host_port.strip_prefix('[') {
+            let (host, suffix) = literal.split_once(']').ok_or(RequestError::MalformedUrl)?;
+            host.parse::<std::net::Ipv6Addr>()
                 .map_err(|_| RequestError::MalformedUrl)?;
+            let port = if suffix.is_empty() {
+                None
+            } else {
+                Some(suffix.strip_prefix(':').ok_or(RequestError::MalformedUrl)?)
+            };
             (host, port)
-        };
-
-        new_url = format!(
-            "/{}",
-            new_url.split("/").collect::<Vec<&str>>()[1..].join("/")
-        );
-
-        let paths = if new_url.contains("/") && new_url != "/" {
-            new_url.split("/").collect::<Vec<&str>>()[1..]
-                .iter()
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>()
         } else {
-            vec![]
+            if host_port.contains(['[', ']']) {
+                return Err(RequestError::MalformedUrl);
+            }
+            match host_port.split_once(':') {
+                Some((host, port)) => (host, Some(port)),
+                None => (host_port, None),
+            }
+        };
+        if host.is_empty() {
+            return Err(RequestError::MalformedUrl);
+        }
+        let port = match port {
+            Some(value) => value
+                .parse::<u16>()
+                .map_err(|_| RequestError::MalformedUrl)?,
+            None if protocol == "https" => 443,
+            None => 80,
+        };
+        let paths = if path.is_empty() {
+            Vec::new()
+        } else {
+            path.split('/').map(str::to_owned).collect()
         };
 
         let query_params = match query_string {
@@ -127,11 +119,26 @@ impl Url {
 
         Ok(Url {
             is_https: protocol == "https",
-            host,
+            host: host.to_owned(),
             port,
             paths,
             query_params,
         })
+    }
+
+    // HTTP Host headers and redirect URLs need brackets, socket lookups do not.
+    pub(crate) fn authority(&self) -> String {
+        let mut host = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        let default_port = if self.is_https { 443 } else { 80 };
+        if self.port != default_port {
+            host.push(':');
+            host.push_str(&self.port.to_string());
+        }
+        host
     }
 
     /// Join url parameters according to the url scheme

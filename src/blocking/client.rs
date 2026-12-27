@@ -31,11 +31,7 @@ fn build_redirect_url(current_url: &Url, location: &str) -> Result<Url, RequestE
 
     if location.starts_with('/') {
         let scheme = if current_url.is_https { "https" } else { "http" };
-        let base = if current_url.port == 80 || current_url.port == 443 {
-            format!("{}://{}", scheme, current_url.host)
-        } else {
-            format!("{}://{}:{}", scheme, current_url.host, current_url.port)
-        };
+        let base = format!("{}://{}", scheme, current_url.authority());
         return Url::build_from_string(format!("{}{}", base, location))
             .map_err(|e| RequestError::ConnectionError(e.to_string()));
     }
@@ -67,7 +63,7 @@ impl Client {
     /// ## Returns
     /// [`Result`] with [`TcpStream`] if the connection was successful else [`RequestError`]
     pub fn connect(&self, timeout_ms: u64) -> Result<TcpStream, RequestError> {
-        let address = format!("{}:{}", self.url.host, self.url.port);
+        let address = (self.url.host.as_str(), self.url.port);
         let timeout = Duration::from_millis(timeout_ms);
         let mut addrs = address.to_socket_addrs()?;
         let first_addr = addrs.next().ok_or(RequestError::CantResolveUrl)?;

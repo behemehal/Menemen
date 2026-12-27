@@ -221,3 +221,44 @@ mod tests {
         assert_eq!(url.join_query_params(), "q1=123&q2=456".to_string());
     }
 }
+
+#[test]
+fn parse_authority_separately_from_path_and_query() {
+    use menemen::url::Url;
+
+    let url = Url::build_from_string("http://[::1]:8080/x".into()).unwrap();
+    assert_eq!(url.host, "::1");
+    assert_eq!(url.port, 8080);
+    assert_eq!(url.paths, ["x"]);
+
+    let url = Url::build_from_string("http://user:pass@example.com/x".into()).unwrap();
+    assert_eq!(url.host, "example.com");
+    assert_eq!(url.port, 80);
+
+    let url = Url::build_from_string("https://a:b@[2001:db8::1]/@path?q=a@b".into()).unwrap();
+    assert_eq!(url.host, "2001:db8::1");
+    assert_eq!(url.port, 443);
+    assert_eq!(url.paths, ["@path"]);
+    assert_eq!(url.join_query_params(), "q=a@b");
+}
+
+#[test]
+fn reject_invalid_authorities() {
+    for authority in [
+        "[::1",
+        "[::1]oops",
+        "[::1]:",
+        "[::1]:65536",
+        "[not-ipv6]",
+        "::1",
+        "name:80:90",
+        "user:pass@",
+        "host]",
+        "[::1]:abc",
+    ] {
+        assert!(
+            menemen::url::Url::build_from_string(format!("http://{authority}/")).is_err(),
+            "accepted {authority}"
+        );
+    }
+}

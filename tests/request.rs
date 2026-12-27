@@ -77,3 +77,19 @@ mod request_test {
         assert!(request.get_header("X-Test").is_none());
     }
 }
+
+#[test]
+fn host_header_brackets_ipv6_and_omits_userinfo() {
+    use menemen::request::{Request, RequestTypes};
+
+    for (url, host) in [
+        ("http://[::1]:8080/x", "[::1]:8080"),
+        ("https://[2001:db8::1]/", "[2001:db8::1]"),
+        ("http://[::1]:443/", "[::1]:443"),
+        ("http://user:pass@example.com/x", "example.com"),
+    ] {
+        let request = Request::new(url, RequestTypes::GET).unwrap();
+        assert_eq!(request.get_header("Host").unwrap().value, host);
+        assert!(request.get_header("Authorization").is_none());
+    }
+}
