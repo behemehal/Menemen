@@ -292,6 +292,10 @@ no network access.
 
 ## Notes
 
+- Write IPv6 literals in brackets, as in `http://[::1]:8080/x`. The parser
+  stores `::1` in `Url.host` and the HTTP request sends `Host: [::1]:8080`.
+- URL userinfo such as `user:pass@` is discarded. Set the `Authorization`
+  header explicitly if the server requires authentication.
 - Redirects are followed automatically for `302`, `303`, `307` and `308`, up to
   a redirect limit. Disable with `request.set_follow_redirects(false)`.
 - Timeouts are set per request with `request.set_timeout(ms)`.

@@ -47,14 +47,6 @@ fn has_invalid_header_chars(value: &str) -> bool {
     value.contains('\r') || value.contains('\n')
 }
 
-fn host_header_value(url: &Url) -> String {
-    if url.port == 443 || url.port == 80 {
-        url.host.clone()
-    } else {
-        format!("{}:{}", url.host, url.port)
-    }
-}
-
 /// List of RequestTypes
 /// See [MDN: HTTP request methods](https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +175,7 @@ impl Request {
             follow_redirects: true,
             sent: false,
         };
-        request.set_header("Host", &host_header_value(&url));
+        request.set_header("Host", &url.authority());
         request.set_header("Connection", "close");
         request.set_header("Cache-Control", "max-age=0");
         request.set_header(
@@ -273,7 +265,7 @@ impl Request {
 
     pub(crate) fn set_url(&mut self, url: Url) {
         self.url = url.clone();
-        let _ = self.set_header("Host", &host_header_value(&url));
+        let _ = self.set_header("Host", &url.authority());
     }
 
     /// Get headers of the request
